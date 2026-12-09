@@ -401,7 +401,7 @@
 <script>
 (function(){
   var q = parseInt(new URLSearchParams(location.search).get('v'), 10);
-  var n = (q >= 1 && q <= 22) ? q : 22;
+  var n = (q >= 1 && q <= 24) ? q : 24;
   if (n <= 4) { location.replace('v' + n + '.html'); return; }
   window.__CUR = n;
   var c = {5: 'no-modes no-add no-nav', 6: 'no-add no-nav', 7: 'no-nav', 8: 'no-nav', 9: 'nav-v9'}[n] || 'nav-v10';
@@ -416,6 +416,8 @@
   if (n >= 20) c += ' auto-date bytes-info';
   if (n >= 21) c += ' web';
   if (n >= 22) c += ' pwa';
+  if (n >= 23) c += ' file-picker';
+  if (n >= 24) c += ' rotate';
   document.body.className = c;
 })();
 </script>
@@ -771,6 +773,14 @@
     return realFetch(input, init);
   };
 })();
+
+document.addEventListener('DOMContentLoaded', function(){
+  // v23: без video/* Android показывает обычный выбор файлов (длинный список), а не тесную панель фото
+  if (document.body.classList.contains('file-picker')) {
+    var p = document.getElementById('picker');
+    if (p) p.setAttribute('accept', '.mp4,.mov,.mkv,.avi,.webm');
+  }
+});
 
 </script>
 
@@ -1211,7 +1221,7 @@
 </style>
 <script>
 (function(){
-  var V = [[1, "First mockup: Russian text, SEND arrow at the bottom right"], [2, "English text, SEND moved to the title line"], [3, "Neon green letters, SEND joined to the title plate"], [4, "Black and red, thin plates, SEND to the right edge"], [5, "Working app: video list, SEND uploads"], [6, "PRIVATE / PUBLIC / SCHEDULE modes"], [7, "ADD FILES button + version history"], [8, "Version button sits on the panel itself"], [9, "RESTART and HISTORY buttons on the speed lines (short)"], [10, "RESTART and HISTORY stretched along the lines, edge to edge"], [11, "RESTART keeps PRIVATE / PUBLIC / SCHEDULE and the date, and clears the file list"], [12, "ADD FILES picks files in place, no copy into the videos folder"], [13, "SEND starts all chosen files at once; longer retries when the internet drops"], [14, "SCHEDULE always starts at year 2100; animated dots while sending"], [15, "Sending dots appear one by one like a terminal: . .. ... then restart"], [16, "SCHEDULE date: today with year 2100 by default, remembers your own change, TODAY 2100 button"], [17, "Default date and the TODAY 2100 button give tomorrow instead of today"], [18, "TODAY 2100 button sits to the left of the date field; the date stays where it was"], [19, "Own calendar with a TODAY 2100 button in place of the system Today button"], [20, "Date refreshes on every launch (tomorrow, now, 2100); size / uploaded shown next to the percent"], [21, "Web version: runs in the phone browser, uploads straight to YouTube"], [22, "Installable app: own icon, full screen, landscape, no browser tabs"]], CUR = window.__CUR || 22;
+  var V = [[1, "First mockup: Russian text, SEND arrow at the bottom right"], [2, "English text, SEND moved to the title line"], [3, "Neon green letters, SEND joined to the title plate"], [4, "Black and red, thin plates, SEND to the right edge"], [5, "Working app: video list, SEND uploads"], [6, "PRIVATE / PUBLIC / SCHEDULE modes"], [7, "ADD FILES button + version history"], [8, "Version button sits on the panel itself"], [9, "RESTART and HISTORY buttons on the speed lines (short)"], [10, "RESTART and HISTORY stretched along the lines, edge to edge"], [11, "RESTART keeps PRIVATE / PUBLIC / SCHEDULE and the date, and clears the file list"], [12, "ADD FILES picks files in place, no copy into the videos folder"], [13, "SEND starts all chosen files at once; longer retries when the internet drops"], [14, "SCHEDULE always starts at year 2100; animated dots while sending"], [15, "Sending dots appear one by one like a terminal: . .. ... then restart"], [16, "SCHEDULE date: today with year 2100 by default, remembers your own change, TODAY 2100 button"], [17, "Default date and the TODAY 2100 button give tomorrow instead of today"], [18, "TODAY 2100 button sits to the left of the date field; the date stays where it was"], [19, "Own calendar with a TODAY 2100 button in place of the system Today button"], [20, "Date refreshes on every launch (tomorrow, now, 2100); size / uploaded shown next to the percent"], [21, "Web version: runs in the phone browser, uploads straight to YouTube"], [22, "Installable app: own icon, full screen, landscape, no browser tabs"], [23, "ADD FILES opens the full Files picker (roomy list) instead of the cramped photo picker"], [24, "App can rotate: portrait or landscape (follows the phone)"]], CUR = window.__CUR || 24;
   var wrap = document.createElement('div');
   wrap.className = 'vwrap';
   var items = V.slice().reverse().map(function(v){
