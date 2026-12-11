@@ -406,7 +406,7 @@
 <script>
 (function(){
   var q = parseInt(new URLSearchParams(location.search).get('v'), 10);
-  var n = (q >= 1 && q <= 25) ? q : 25;
+  var n = (q >= 1 && q <= 26) ? q : 26;
   if (n <= 4) { location.replace('v' + n + '.html'); return; }
   window.__CUR = n;
   var c = {5: 'no-modes no-add no-nav', 6: 'no-add no-nav', 7: 'no-nav', 8: 'no-nav', 9: 'nav-v9'}[n] || 'nav-v10';
@@ -424,6 +424,7 @@
   if (n >= 23) c += ' file-picker';
   if (n >= 24) c += ' rotate';
   if (n >= 25) c += ' video-info';
+  if (n >= 26) c += ' shot-name';
   document.body.className = c;
 })();
 </script>
@@ -755,15 +756,66 @@
     } catch (e) {}
   }
 
-  function addFile(name, blob){
+  // v26: дата съёмки из самого файла (mp4/mov: atom moov -> mvhd, время создания, UTC)
+  async function readMp4Created(file){
+    try {
+      var size = file.size, pos = 0, guard = 0;
+      while (pos + 8 <= size && guard++ < 64){
+        var hd = new DataView(await file.slice(pos, pos + 16).arrayBuffer());
+        var len = hd.getUint32(0), hdr = 8;
+        var type = String.fromCharCode(hd.getUint8(4), hd.getUint8(5), hd.getUint8(6), hd.getUint8(7));
+        if (len === 1 && hd.byteLength >= 16){ len = hd.getUint32(8) * 4294967296 + hd.getUint32(12); hdr = 16; }
+        else if (len === 0) len = size - pos;
+        if (len < hdr) return 0;
+        if (type === 'moov'){
+          if (len > 64 * 1048576) return 0;
+          var buf = new Uint8Array(await file.slice(pos + hdr, pos + len).arrayBuffer());
+          var dv = new DataView(buf.buffer), o = 0;
+          while (o + 8 <= buf.length){
+            var cl = dv.getUint32(o);
+            var ct = String.fromCharCode(buf[o + 4], buf[o + 5], buf[o + 6], buf[o + 7]);
+            if (cl < 8) return 0;
+            if (ct === 'mvhd'){
+              var ver = buf[o + 8], secs = ver === 1
+                ? dv.getUint32(o + 12) * 4294967296 + dv.getUint32(o + 16)
+                : dv.getUint32(o + 12);
+              var ms = (secs - 2082844800) * 1000;   // 1904 -> 1970
+              var y = new Date(ms).getUTCFullYear();
+              return (secs > 0 && y >= 2005 && ms < Date.now() + 86400000) ? ms : 0;
+            }
+            o += cl;
+          }
+          return 0;
+        }
+        pos += len;
+      }
+    } catch (e) {}
+    return 0;
+  }
+  function stamp(ms){
+    var d = new Date(ms);
+    function z(n){ return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + ' ' +
+           z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds());
+  }
+
+  async function addFile(name, blob){
     name = String(name || '').split(/[\\/]/).pop().trim();
     var dot = name.lastIndexOf('.');
     var ext = dot >= 0 ? name.slice(dot).toLowerCase() : '';
     if (!name || EXT.indexOf(ext) < 0 || !blob) return {ok: false, error: 'NOT A VIDEO'};
-    var base = name.slice(0, dot), n = 0, final = name;
-    function taken(x){ return queue.some(function(q){ return q.name === x; }); }
-    while (taken(final)){ n++; final = base + '_' + n + ext; }
-    var item = {name: final, file: blob, size: blob.size, taken: blob.lastModified || 0, dur: 0, w: 0, h: 0};
+    var base = name.slice(0, dot), n = 0, taken = blob.lastModified || 0;
+    if (document.body.classList.contains('shot-name')){
+      taken = await Promise.race([readMp4Created(blob), new Promise(function(res){ setTimeout(function(){ res(0); }, 4000); })]);
+      // нет даты в файле: берём дату файла, но только если она не «только что» (иначе это время выбора, а не съёмки)
+      if (!taken && blob.lastModified && Math.abs(Date.now() - blob.lastModified) > 180000) taken = blob.lastModified;
+      // безликие имена из галереи (только цифры, вроде 1000029383) заменяем датой и временем съёмки
+      if (taken && /^[\d._-]+$/.test(base)) base = stamp(taken);
+    }
+    var final = base + ext;
+    function taken_(x){ return queue.some(function(q){ return q.name === x; }); }
+    while (taken_(final)){ n++; final = base + '_' + n + ext; }
+    var item = {name: final, file: blob, size: blob.size, taken: taken, dur: 0, w: 0, h: 0};
     queue.push(item);
     readMeta(item);
     return {ok: true};
@@ -781,7 +833,7 @@
       try { items = JSON.parse(lsGet('yu_history') || '[]'); } catch (e) {}
       return reply({items: (Array.isArray(items) ? items : []).slice().reverse().slice(0, 200)});
     }
-    if (path === '/api/add' && method === 'POST') return reply(addFile(u.searchParams.get('name'), init.body));
+    if (path === '/api/add' && method === 'POST') return addFile(u.searchParams.get('name'), init.body).then(reply);
     if (path === '/api/pick') return reply({ok: false, error: 'NO DIALOG'});
     if (path === '/api/restart'){
       if (busy) return reply({ok: false, error: 'BUSY'});
@@ -908,7 +960,10 @@ document.addEventListener('DOMContentLoaded', function(){
   function fmtTaken(ms){
     if (!ms) return '';
     var t = new Date(ms);
-    return isNaN(t.getTime()) ? '' : t.toLocaleString([], {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+    if (isNaN(t.getTime())) return '';
+    var fo = {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'};
+    if (document.body.classList.contains('shot-name')) fo.second = '2-digit';
+    return t.toLocaleString([], fo);
   }
   function infoLine(o){
     var a = [];
@@ -1283,7 +1338,7 @@ document.addEventListener('DOMContentLoaded', function(){
 </style>
 <script>
 (function(){
-  var V = [[1, "First mockup: Russian text, SEND arrow at the bottom right"], [2, "English text, SEND moved to the title line"], [3, "Neon green letters, SEND joined to the title plate"], [4, "Black and red, thin plates, SEND to the right edge"], [5, "Working app: video list, SEND uploads"], [6, "PRIVATE / PUBLIC / SCHEDULE modes"], [7, "ADD FILES button + version history"], [8, "Version button sits on the panel itself"], [9, "RESTART and HISTORY buttons on the speed lines (short)"], [10, "RESTART and HISTORY stretched along the lines, edge to edge"], [11, "RESTART keeps PRIVATE / PUBLIC / SCHEDULE and the date, and clears the file list"], [12, "ADD FILES picks files in place, no copy into the videos folder"], [13, "SEND starts all chosen files at once; longer retries when the internet drops"], [14, "SCHEDULE always starts at year 2100; animated dots while sending"], [15, "Sending dots appear one by one like a terminal: . .. ... then restart"], [16, "SCHEDULE date: today with year 2100 by default, remembers your own change, TODAY 2100 button"], [17, "Default date and the TODAY 2100 button give tomorrow instead of today"], [18, "TODAY 2100 button sits to the left of the date field; the date stays where it was"], [19, "Own calendar with a TODAY 2100 button in place of the system Today button"], [20, "Date refreshes on every launch (tomorrow, now, 2100); size / uploaded shown next to the percent"], [21, "Web version: runs in the phone browser, uploads straight to YouTube"], [22, "Installable app: own icon, full screen, landscape, no browser tabs"], [23, "ADD FILES opens the full Files picker (roomy list) instead of the cramped photo picker"], [24, "App can rotate: portrait or landscape (follows the phone)"], [25, "Video info: length, resolution and shot date in the list, on each file and in history"]], CUR = window.__CUR || 25;
+  var V = [[1, "First mockup: Russian text, SEND arrow at the bottom right"], [2, "English text, SEND moved to the title line"], [3, "Neon green letters, SEND joined to the title plate"], [4, "Black and red, thin plates, SEND to the right edge"], [5, "Working app: video list, SEND uploads"], [6, "PRIVATE / PUBLIC / SCHEDULE modes"], [7, "ADD FILES button + version history"], [8, "Version button sits on the panel itself"], [9, "RESTART and HISTORY buttons on the speed lines (short)"], [10, "RESTART and HISTORY stretched along the lines, edge to edge"], [11, "RESTART keeps PRIVATE / PUBLIC / SCHEDULE and the date, and clears the file list"], [12, "ADD FILES picks files in place, no copy into the videos folder"], [13, "SEND starts all chosen files at once; longer retries when the internet drops"], [14, "SCHEDULE always starts at year 2100; animated dots while sending"], [15, "Sending dots appear one by one like a terminal: . .. ... then restart"], [16, "SCHEDULE date: today with year 2100 by default, remembers your own change, TODAY 2100 button"], [17, "Default date and the TODAY 2100 button give tomorrow instead of today"], [18, "TODAY 2100 button sits to the left of the date field; the date stays where it was"], [19, "Own calendar with a TODAY 2100 button in place of the system Today button"], [20, "Date refreshes on every launch (tomorrow, now, 2100); size / uploaded shown next to the percent"], [21, "Web version: runs in the phone browser, uploads straight to YouTube"], [22, "Installable app: own icon, full screen, landscape, no browser tabs"], [23, "ADD FILES opens the full Files picker (roomy list) instead of the cramped photo picker"], [24, "App can rotate: portrait or landscape (follows the phone)"], [25, "Video info: length, resolution and shot date in the list, on each file and in history"], [26, "Readable names: nameless gallery files get the real shot date and time (to the second) from the video"]], CUR = window.__CUR || 26;
   var wrap = document.createElement('div');
   wrap.className = 'vwrap';
   var items = V.slice().reverse().map(function(v){
