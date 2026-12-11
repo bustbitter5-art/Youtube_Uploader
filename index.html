@@ -389,6 +389,11 @@
   .no-add .add-row{display:none;}
   .no-nav .rail,.no-nav .hist{display:none;}
 </style>
+<style>
+.file-sub{font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0.02em;}
+.file-dur{color:var(--neon);margin-right:10px;font-weight:600;}
+.hdur{flex:none;font-size:12px;color:var(--neon);white-space:nowrap;}
+</style>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
@@ -401,7 +406,7 @@
 <script>
 (function(){
   var q = parseInt(new URLSearchParams(location.search).get('v'), 10);
-  var n = (q >= 1 && q <= 24) ? q : 24;
+  var n = (q >= 1 && q <= 25) ? q : 25;
   if (n <= 4) { location.replace('v' + n + '.html'); return; }
   window.__CUR = n;
   var c = {5: 'no-modes no-add no-nav', 6: 'no-add no-nav', 7: 'no-nav', 8: 'no-nav', 9: 'nav-v9'}[n] || 'nav-v10';
@@ -418,6 +423,7 @@
   if (n >= 22) c += ' pwa';
   if (n >= 23) c += ' file-picker';
   if (n >= 24) c += ' rotate';
+  if (n >= 25) c += ' video-info';
   document.body.className = c;
 })();
 </script>
@@ -647,11 +653,12 @@
         var i = queue.indexOf(item);
         if (i >= 0) queue.splice(i, 1);
         addHistory({name: name, url: url, at: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
-                    mode: publishAt ? 'scheduled' : privacy, publishAt: publishAt || ''});
+                    mode: publishAt ? 'scheduled' : privacy, publishAt: publishAt || '',
+                    size: item.size, dur: item.dur || 0, w: item.w || 0, h: item.h || 0, taken: item.taken || 0});
         st(name, {status: 'done', progress: 100, url: url});
         return;
       } catch (e) {
-        if (e && (e.reason === 'quotaExceeded' || e.reason === 'uploadLimitExceeded')){
+        if (e && (/quota|uploadLimit|rate_?limit/i.test(String(e.reason || '')) || /quota exceeded|exceeded your quota/i.test(String(e.message || '')))){
           st(name, {status: 'waiting', progress: 0});
           await waitQuota();
           continue;
@@ -682,7 +689,7 @@
     if (o.error) return {ok: false, error: o.error};
     busy = true;
     var items = queue.slice();
-    items.forEach(function(it){ st(it.name, {status: 'waiting', progress: 0, size: it.size, url: '', error: '', sched: !!o.publishAt}); });
+    items.forEach(function(it){ st(it.name, {status: 'waiting', progress: 0, size: it.size, dur: it.dur, w: it.w, h: it.h, taken: it.taken, url: '', error: '', sched: !!o.publishAt}); });
     // вход вызываем сразу, в том же нажатии кнопки — иначе браузер заблокирует окно входа
     ensureToken().then(function(){
       lockScreen();
@@ -715,16 +722,37 @@
       names[it.name] = 1;
       var s = STATE[it.name] || {}, status = s.status || 'waiting';
       if (status === 'done') status = 'waiting';
-      return {name: it.name, size: it.size, status: status,
+      return {name: it.name, size: it.size, dur: it.dur, w: it.w, h: it.h, taken: it.taken, status: status,
               progress: status === 'uploading' ? (s.progress || 0) : 0,
               url: '', error: status === 'failed' ? (s.error || '') : '', sched: false};
     });
     Object.keys(STATE).forEach(function(k){
       var s = STATE[k];
       if (!names[k] && s.status === 'done')
-        rows.push({name: k, size: s.size, status: 'done', progress: 100, url: s.url, error: '', sched: !!s.sched});
+        rows.push({name: k, size: s.size, dur: s.dur, w: s.w, h: s.h, taken: s.taken, status: 'done', progress: 100, url: s.url, error: '', sched: !!s.sched});
     });
     return rows;
+  }
+
+  // длительность и разрешение читаем самим браузером (скрытый <video>); дата съёмки = дата файла
+  function readMeta(item){
+    try {
+      var v = document.createElement('video'), url = URL.createObjectURL(item.file), done = false;
+      function fin(){
+        if (done) return; done = true;
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        v.removeAttribute('src'); try { v.load(); } catch (e) {}
+      }
+      v.preload = 'metadata'; v.muted = true;
+      v.onloadedmetadata = function(){
+        if (isFinite(v.duration)) item.dur = Math.round(v.duration);
+        item.w = v.videoWidth || 0; item.h = v.videoHeight || 0;
+        fin();
+      };
+      v.onerror = fin;
+      setTimeout(fin, 15000);
+      v.src = url;
+    } catch (e) {}
   }
 
   function addFile(name, blob){
@@ -735,7 +763,9 @@
     var base = name.slice(0, dot), n = 0, final = name;
     function taken(x){ return queue.some(function(q){ return q.name === x; }); }
     while (taken(final)){ n++; final = base + '_' + n + ext; }
-    queue.push({name: final, file: blob, size: blob.size});
+    var item = {name: final, file: blob, size: blob.size, taken: blob.lastModified || 0, dur: 0, w: 0, h: 0};
+    queue.push(item);
+    readMeta(item);
     return {ok: true};
   }
 
@@ -868,6 +898,25 @@ document.addEventListener('DOMContentLoaded', function(){
   var CAL = document.body.classList.contains('custom-cal');
   var AUTO = document.body.classList.contains('auto-date');
   var BYTES = document.body.classList.contains('bytes-info');
+  var VINFO = document.body.classList.contains('video-info');
+  function fmtDur(sec){
+    sec = Math.round(sec || 0);
+    if (sec <= 0) return '';
+    var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    return h ? h + ':' + (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s : m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function fmtTaken(ms){
+    if (!ms) return '';
+    var t = new Date(ms);
+    return isNaN(t.getTime()) ? '' : t.toLocaleString([], {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+  }
+  function infoLine(o){
+    var a = [];
+    if (o.dur) a.push(fmtDur(o.dur));
+    if (o.w && o.h) a.push(o.w + '\u00d7' + o.h);
+    if (o.taken) a.push(fmtTaken(o.taken));
+    return a.join('  \u00b7  ');
+  }
   var LAUNCH = (function(){ try { var s = sessionStorage.getItem('yu_sess'); if (!s) { s = String(Date.now()); sessionStorage.setItem('yu_sess', s); } return s; } catch (e) { return String(Date.now()); } })();
   if (AUTO) {  // новый запуск программы -> забываем прошлую дату, возьмётся свежая: завтра, сейчас, 2100
     try {
@@ -1044,9 +1093,15 @@ document.addEventListener('DOMContentLoaded', function(){
       meta = 'FAILED'; cls = 'failed';
       extra = '<div class="file-err">' + esc(f.error || 'Error') + '</div>';
     }
+    var sub = '', dur = '';
+    if (VINFO){
+      var il = infoLine(f);
+      if (il) sub = '<div class="file-sub">' + il + '</div>';
+      if (f.dur && (f.status === 'waiting' || f.status === 'uploading')) dur = '<span class="file-dur">' + fmtDur(f.dur) + '</span>';
+    }
     return '<div class="file-row ' + cls + '" style="--p:' + p + '%">' + ICON +
-      '<div class="file-info"><div class="file-name">' + name + '</div>' + extra + '</div>' +
-      '<div class="file-meta">' + meta + '</div></div>';
+      '<div class="file-info"><div class="file-name">' + name + '</div>' + sub + extra + '</div>' +
+      '<div class="file-meta">' + dur + meta + '</div></div>';
   }
 
   function statusText(d){
@@ -1160,7 +1215,14 @@ document.addEventListener('DOMContentLoaded', function(){
         var name = esc(h.name);
         if (/^https:\/\/youtu\.be\/[\w-]+$/.test(h.url || '')) name = '<a href="' + h.url + '" target="_blank" rel="noopener">' + name + '</a>';
         var badge = h.mode === 'scheduled' ? 'SCHEDULED ' + fmtTime(h.publishAt) : String(h.mode || '').toUpperCase();
-        return '<div class="hrow"><span class="hname">' + name + '</span><span class="hbadge ' + esc(h.mode) + '">' + esc(badge) + '</span><span class="htime">' + fmtTime(h.at) + '</span></div>';
+        var hi = '';
+        if (VINFO){
+          var hl = [];
+          if (h.dur) hl.push(fmtDur(h.dur));
+          if (h.size) hl.push(fmt(h.size));
+          if (hl.length) hi = '<span class="hdur">' + hl.join('  \u00b7  ') + '</span>';
+        }
+        return '<div class="hrow"><span class="hname">' + name + '</span>' + hi + '<span class="hbadge ' + esc(h.mode) + '">' + esc(badge) + '</span><span class="htime">' + fmtTime(h.at) + '</span></div>';
       }).join('');
     }).catch(function(){ histList.innerHTML = '<div class="hist-empty">OFFLINE</div>'; });
   }
@@ -1221,7 +1283,7 @@ document.addEventListener('DOMContentLoaded', function(){
 </style>
 <script>
 (function(){
-  var V = [[1, "First mockup: Russian text, SEND arrow at the bottom right"], [2, "English text, SEND moved to the title line"], [3, "Neon green letters, SEND joined to the title plate"], [4, "Black and red, thin plates, SEND to the right edge"], [5, "Working app: video list, SEND uploads"], [6, "PRIVATE / PUBLIC / SCHEDULE modes"], [7, "ADD FILES button + version history"], [8, "Version button sits on the panel itself"], [9, "RESTART and HISTORY buttons on the speed lines (short)"], [10, "RESTART and HISTORY stretched along the lines, edge to edge"], [11, "RESTART keeps PRIVATE / PUBLIC / SCHEDULE and the date, and clears the file list"], [12, "ADD FILES picks files in place, no copy into the videos folder"], [13, "SEND starts all chosen files at once; longer retries when the internet drops"], [14, "SCHEDULE always starts at year 2100; animated dots while sending"], [15, "Sending dots appear one by one like a terminal: . .. ... then restart"], [16, "SCHEDULE date: today with year 2100 by default, remembers your own change, TODAY 2100 button"], [17, "Default date and the TODAY 2100 button give tomorrow instead of today"], [18, "TODAY 2100 button sits to the left of the date field; the date stays where it was"], [19, "Own calendar with a TODAY 2100 button in place of the system Today button"], [20, "Date refreshes on every launch (tomorrow, now, 2100); size / uploaded shown next to the percent"], [21, "Web version: runs in the phone browser, uploads straight to YouTube"], [22, "Installable app: own icon, full screen, landscape, no browser tabs"], [23, "ADD FILES opens the full Files picker (roomy list) instead of the cramped photo picker"], [24, "App can rotate: portrait or landscape (follows the phone)"]], CUR = window.__CUR || 24;
+  var V = [[1, "First mockup: Russian text, SEND arrow at the bottom right"], [2, "English text, SEND moved to the title line"], [3, "Neon green letters, SEND joined to the title plate"], [4, "Black and red, thin plates, SEND to the right edge"], [5, "Working app: video list, SEND uploads"], [6, "PRIVATE / PUBLIC / SCHEDULE modes"], [7, "ADD FILES button + version history"], [8, "Version button sits on the panel itself"], [9, "RESTART and HISTORY buttons on the speed lines (short)"], [10, "RESTART and HISTORY stretched along the lines, edge to edge"], [11, "RESTART keeps PRIVATE / PUBLIC / SCHEDULE and the date, and clears the file list"], [12, "ADD FILES picks files in place, no copy into the videos folder"], [13, "SEND starts all chosen files at once; longer retries when the internet drops"], [14, "SCHEDULE always starts at year 2100; animated dots while sending"], [15, "Sending dots appear one by one like a terminal: . .. ... then restart"], [16, "SCHEDULE date: today with year 2100 by default, remembers your own change, TODAY 2100 button"], [17, "Default date and the TODAY 2100 button give tomorrow instead of today"], [18, "TODAY 2100 button sits to the left of the date field; the date stays where it was"], [19, "Own calendar with a TODAY 2100 button in place of the system Today button"], [20, "Date refreshes on every launch (tomorrow, now, 2100); size / uploaded shown next to the percent"], [21, "Web version: runs in the phone browser, uploads straight to YouTube"], [22, "Installable app: own icon, full screen, landscape, no browser tabs"], [23, "ADD FILES opens the full Files picker (roomy list) instead of the cramped photo picker"], [24, "App can rotate: portrait or landscape (follows the phone)"], [25, "Video info: length, resolution and shot date in the list, on each file and in history"]], CUR = window.__CUR || 25;
   var wrap = document.createElement('div');
   wrap.className = 'vwrap';
   var items = V.slice().reverse().map(function(v){

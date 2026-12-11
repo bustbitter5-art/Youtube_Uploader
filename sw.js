@@ -1,5 +1,5 @@
 // сначала сеть (чтобы обновления приходили сразу), при отсутствии интернета - кэш
-const CACHE = 'yu-v24';
+const CACHE = 'yu-v25';
 self.addEventListener('install', e => { self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
 self.addEventListener('fetch', e => {
