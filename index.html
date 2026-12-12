@@ -393,6 +393,25 @@
 .file-sub{font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0.02em;}
 .file-dur{color:var(--neon);margin-right:10px;font-weight:600;}
 .hdur{flex:none;font-size:12px;color:var(--neon);white-space:nowrap;}
+/* v27: вертикальное положение. Шапка и нижние кнопки остаются того же размера, что и раньше (кадр 16:9),
+   а лишняя высота экрана достаётся списку файлов */
+@media (orientation: portrait){
+  body.tall{--L:min(56.25vw,540px);}
+  body.tall .device{width:min(100%,960px);height:100vh;height:100dvh;aspect-ratio:auto;border-radius:0;border-top:0;border-bottom:0;}
+  body.tall .top-bar,body.tall .send{height:calc(var(--L)*.17);}
+  body.tall .bottom-bar{height:calc(var(--L)*.16);}
+  body.tall .streaks span:nth-child(1){top:calc(var(--L)*.22);}
+  body.tall .streaks span:nth-child(2){top:calc(var(--L)*.34);}
+  body.tall .streaks span:nth-child(5){top:calc(var(--L)*.46);}
+  body.tall .streaks span:nth-child(3){top:auto;bottom:calc(var(--L)*.30);}
+  body.tall .streaks span:nth-child(4){top:auto;bottom:calc(var(--L)*.18);}
+  body.tall .streaks span:nth-child(6){top:auto;bottom:calc(var(--L)*.08);}
+  body.tall .ov-restart{inset:auto;top:0;left:0;right:0;height:var(--L);}
+  body.tall .ov-history{inset:auto;bottom:0;left:0;right:0;height:var(--L);}
+  body.tall .hist{top:calc(var(--L)*.305);bottom:calc(var(--L)*.27);}
+  body.tall .rail.r1{top:calc(var(--L)*.22);}
+  body.tall .rail.r6{top:auto;bottom:calc(var(--L)*.08);}
+}
 </style>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#000000">
@@ -406,7 +425,7 @@
 <script>
 (function(){
   var q = parseInt(new URLSearchParams(location.search).get('v'), 10);
-  var n = (q >= 1 && q <= 26) ? q : 26;
+  var n = (q >= 1 && q <= 27) ? q : 27;
   if (n <= 4) { location.replace('v' + n + '.html'); return; }
   window.__CUR = n;
   var c = {5: 'no-modes no-add no-nav', 6: 'no-add no-nav', 7: 'no-nav', 8: 'no-nav', 9: 'nav-v9'}[n] || 'nav-v10';
@@ -425,6 +444,7 @@
   if (n >= 24) c += ' rotate';
   if (n >= 25) c += ' video-info';
   if (n >= 26) c += ' shot-name';
+  if (n >= 27) c += ' tall';
   document.body.className = c;
 })();
 </script>
@@ -1338,7 +1358,7 @@ document.addEventListener('DOMContentLoaded', function(){
 </style>
 <script>
 (function(){
-  var V = [[1, "First mockup: Russian text, SEND arrow at the bottom right"], [2, "English text, SEND moved to the title line"], [3, "Neon green letters, SEND joined to the title plate"], [4, "Black and red, thin plates, SEND to the right edge"], [5, "Working app: video list, SEND uploads"], [6, "PRIVATE / PUBLIC / SCHEDULE modes"], [7, "ADD FILES button + version history"], [8, "Version button sits on the panel itself"], [9, "RESTART and HISTORY buttons on the speed lines (short)"], [10, "RESTART and HISTORY stretched along the lines, edge to edge"], [11, "RESTART keeps PRIVATE / PUBLIC / SCHEDULE and the date, and clears the file list"], [12, "ADD FILES picks files in place, no copy into the videos folder"], [13, "SEND starts all chosen files at once; longer retries when the internet drops"], [14, "SCHEDULE always starts at year 2100; animated dots while sending"], [15, "Sending dots appear one by one like a terminal: . .. ... then restart"], [16, "SCHEDULE date: today with year 2100 by default, remembers your own change, TODAY 2100 button"], [17, "Default date and the TODAY 2100 button give tomorrow instead of today"], [18, "TODAY 2100 button sits to the left of the date field; the date stays where it was"], [19, "Own calendar with a TODAY 2100 button in place of the system Today button"], [20, "Date refreshes on every launch (tomorrow, now, 2100); size / uploaded shown next to the percent"], [21, "Web version: runs in the phone browser, uploads straight to YouTube"], [22, "Installable app: own icon, full screen, landscape, no browser tabs"], [23, "ADD FILES opens the full Files picker (roomy list) instead of the cramped photo picker"], [24, "App can rotate: portrait or landscape (follows the phone)"], [25, "Video info: length, resolution and shot date in the list, on each file and in history"], [26, "Readable names: nameless gallery files get the real shot date and time (to the second) from the video"]], CUR = window.__CUR || 26;
+  var V = [[1, "First mockup: Russian text, SEND arrow at the bottom right"], [2, "English text, SEND moved to the title line"], [3, "Neon green letters, SEND joined to the title plate"], [4, "Black and red, thin plates, SEND to the right edge"], [5, "Working app: video list, SEND uploads"], [6, "PRIVATE / PUBLIC / SCHEDULE modes"], [7, "ADD FILES button + version history"], [8, "Version button sits on the panel itself"], [9, "RESTART and HISTORY buttons on the speed lines (short)"], [10, "RESTART and HISTORY stretched along the lines, edge to edge"], [11, "RESTART keeps PRIVATE / PUBLIC / SCHEDULE and the date, and clears the file list"], [12, "ADD FILES picks files in place, no copy into the videos folder"], [13, "SEND starts all chosen files at once; longer retries when the internet drops"], [14, "SCHEDULE always starts at year 2100; animated dots while sending"], [15, "Sending dots appear one by one like a terminal: . .. ... then restart"], [16, "SCHEDULE date: today with year 2100 by default, remembers your own change, TODAY 2100 button"], [17, "Default date and the TODAY 2100 button give tomorrow instead of today"], [18, "TODAY 2100 button sits to the left of the date field; the date stays where it was"], [19, "Own calendar with a TODAY 2100 button in place of the system Today button"], [20, "Date refreshes on every launch (tomorrow, now, 2100); size / uploaded shown next to the percent"], [21, "Web version: runs in the phone browser, uploads straight to YouTube"], [22, "Installable app: own icon, full screen, landscape, no browser tabs"], [23, "ADD FILES opens the full Files picker (roomy list) instead of the cramped photo picker"], [24, "App can rotate: portrait or landscape (follows the phone)"], [25, "Video info: length, resolution and shot date in the list, on each file and in history"], [26, "Readable names: nameless gallery files get the real shot date and time (to the second) from the video"], [27, "Tall layout: held upright, the interface keeps its size and the file list stretches to the full screen height"]], CUR = window.__CUR || 27;
   var wrap = document.createElement('div');
   wrap.className = 'vwrap';
   var items = V.slice().reverse().map(function(v){
